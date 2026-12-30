@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Self-hosted security management for Linux servers, built on fail2ban, nftables and nginx.
+  An IP address attacks one of your servers. Block it on all of them.
 </p>
 
 <p align="center">
@@ -25,30 +25,56 @@
 
 ---
 
-Horizon manages the security of a fleet of Linux servers from a single web interface. It does not replace the tools
-you already trust: a lightweight agent on each server drives **fail2ban**, **ipset / iptables / nftables** and
-**nginx**, and the master shares every decision across the fleet. An IP that attacks one server can be blocked on all
-of them, by hand or by a rule.
+Horizon brings the attacks, the blocked addresses and the firewall of all your Linux servers into a single console that
+you host yourself. It drives the tools you already have (**fail2ban**, **ipset**, **iptables** or **nftables**,
+**nginx**, Apache) and replaces none of them. It is made for anyone running one or more servers exposed to the
+Internet, alone or in a small team.
 
-This repository contains **published releases only**: signed binaries, the install script and update manifests.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/console-threats-dark.png">
+    <img alt="The Threats page of the console: the addresses attacking the servers, with their attempts, their risk score and whether they are blocked" src="assets/console-threats-light.png" width="100%">
+  </picture>
+  <br>
+  <sub>The real console, filled with test data.</sub>
+</p>
 
-> [!NOTE]
-> Horizon is in **beta**. It runs in production, but the interface and the API may still change between beta
-> releases. Until the first stable release, the install command below installs the latest beta. Start in [observation mode](https://fat2nash.github.io/horizon-security/en/docs/guides/observation):
-> Horizon analyses and decides, but applies nothing until you are ready.
+## Current version: 0.1.0-beta.6
 
-## Features
+Public beta, published on December 30, 2026. [What changes](https://fat2nash.github.io/horizon-security/en/docs/changelog#010-beta6-december-30-2026)
 
-- **Fleet bans** — block an IP on one server, a group, servers selected by labels, or the whole fleet, and see where
-  each ban is actually applied.
-- **Automatic rules** — thresholds, repeat offenders and escalation to permanent bans, tested in simulation first.
-- **Shared allowlist** — propagated to fail2ban, the firewall and nginx rate limits, so your own IPs are never banned.
-- **Investigation** — per-IP history across servers, threat overview, on-demand server logs and a full audit trail.
-- **Observation mode** — see what Horizon would do before it touches anything.
-- **Operations** — configuration policies per group, backups (local, SFTP, S3, Borg, restic), signed updates for the
-  master and rolling updates for agents, notifications (email, Slack, Discord, Teams, Telegram, ntfy, webhooks).
-- **API first** — every action is available through a documented REST API
-  ([OpenAPI](https://fat2nash.github.io/horizon-security/openapi.json)), with API keys for automation.
+- **Faster fleet bans**: servers that are online apply a ban made for the whole fleet within seconds, instead of about
+  a minute, and a temporary fleet ban now leaves the firewall when it ends.
+- **Reputation lists that stay in place**: servers keep their lists while the master restarts.
+- **Passkeys that work**: the browser used to refuse signing in with a passkey, alone or as a second factor.
+
+> [!IMPORTANT]
+> This version fixes security flaws. Install it from any earlier beta, on the master first, then on the agents. The
+> [changelog](https://fat2nash.github.io/horizon-security/en/docs/changelog#010-beta6-december-30-2026) lists what to check
+> afterwards, in your accounts, in nginx and in your jails.
+
+Horizon is young: until version 1.0, the interface and the API may change from one beta to the next. If you want to look
+before you trust it, start in
+[observation mode](https://fat2nash.github.io/horizon-security/en/docs/guides/observation): Horizon analyses and decides,
+but applies nothing on the servers.
+
+## What you no longer do server by server
+
+| You want to | With Horizon |
+| --- | --- |
+| Block an address everywhere | A single ban, for one server, a group, servers chosen by labels or the whole fleet. You see on which servers it is really applied. |
+| Know why it is blocked | Its page gives the reason, the duration, where the decision came from and its history on every server. |
+| Block without being there | Automatic rules that read like a sentence, with longer bans for repeat offenders. Try them on past events before turning them on. |
+| Change a firewall rule | Horizon refuses a rule that would cut your SSH access, and rolls back if you do not confirm. |
+| Protect your own addresses | A single allowlist, followed by the rules, Horizon's own blocks, fail2ban and, once you declare it in nginx, its rate limits. Horizon does not ban an address on it, unless you override the check yourself. |
+
+Also included: IP reputation lists and a risk score, alerts (email, Slack, Discord, Teams, Telegram, ntfy, Gotify,
+webhooks), master backups (local, SFTP, S3, Borg, restic and more), settings shared by a group or the whole fleet,
+on-demand search in the servers' logs, security updates for the tools it drives, and an audit log.
+
+The console runs on a [REST API](https://fat2nash.github.io/horizon-security/en/docs/reference/api) described by an
+[OpenAPI](https://fat2nash.github.io/horizon-security/openapi.json) file. Your scripts can use it with API keys limited to
+the permissions and servers you choose.
 
 ## Installation
 
@@ -86,14 +112,14 @@ See [Install the master](https://fat2nash.github.io/horizon-security/en/docs/qui
 
 ```mermaid
 flowchart LR
-    U([Browser or API]) -->|HTTPS| M
+    U([Browser or script]) -->|HTTPS| W
     subgraph M[Master]
         direction TB
-        W[Web interface + REST API]
+        W[Web console + REST API]
         D[(PostgreSQL)]
         W --- D
     end
-    M <-->|gRPC over mTLS| A1 & A2 & A3
+    A1 & A2 & A3 -->|gRPC over mTLS| M
     subgraph S1[Web server]
         A1[Agent] --> T1[fail2ban · nftables · nginx]
     end
@@ -105,18 +131,22 @@ flowchart LR
     end
 ```
 
-The **master** is a single binary with the web interface built in. Each server runs an **agent** that enforces
-decisions with the tools already in place and reports events back. Each agent has its own certificate; raw logs stay
-on the servers and are read on demand.
+The **master** is a single binary with the web console built in. Each server runs a lightweight **agent** with its own
+certificate: it reports what the machine sees and applies what the master decides, with the tools already in place.
+Agents call the master, never the other way round, so the servers you protect have no port to open.
+
+Log files stay on the servers. The master keeps the security events taken from them (address, time, account tried,
+request with its secrets masked) and searches the rest on demand.
 
 ## Requirements
 
 | | |
 | --- | --- |
-| Operating system | Debian 12 or 13, Ubuntu 22.04 or 24.04 (amd64 or arm64) with systemd |
+| Master | Debian 12 or 13, Ubuntu 22.04 or 24.04 (amd64 or arm64) with systemd |
+| Protected servers | Linux with systemd (amd64 or arm64): Debian, Ubuntu, RHEL, Rocky, openSUSE… |
 | Privileges | root or sudo |
 | Database | PostgreSQL, installed by the script, or an existing database |
-| Network | an HTTPS reverse proxy in front of the web interface; the agent port (8443 by default) reachable from your servers |
+| Network | an HTTPS reverse proxy in front of the web console; ports 8443 and 50051 of the master (by default) reachable from your servers |
 
 ## Verifying a release
 
@@ -157,8 +187,8 @@ fixed address the installer and `horizon update` read for the beta channel.
 ## Updating
 
 The master watches its release channel through a signed manifest. Updates run from **Administration › System** or with
-`sudo horizon update apply`: a backup is taken first, health is checked afterwards, and the previous version is
-restored automatically on failure. Agents are updated from the master in waves.
+`sudo horizon update apply`: a backup is taken first, health is checked afterwards, and Horizon goes back to the previous
+version by itself if the new one is not healthy. Agents are updated from the master in waves.
 
 A beta follows the beta channel, which also includes stable releases. Masters installed with 0.1.0-beta.1 or
 0.1.0-beta.2 follow the stable channel: switch them to beta once (**Administration › System › Updates**, or
@@ -172,9 +202,9 @@ REST API and security model.
 
 ## Support
 
-- **Bugs and questions** — [open an issue](https://github.com/Fat2Nash/horizon-releases/issues) and include the output
+- **Bugs and questions**: [open an issue](https://github.com/Fat2Nash/horizon-releases/issues) and include the output
   of `sudo horizon doctor`, which contains no secrets.
-- **Security vulnerabilities** — report them privately through **Security › Report a vulnerability** in this
+- **Security vulnerabilities**: report them privately through **Security › Report a vulnerability** in this
   repository, never in a public issue. See the
   [disclosure policy](https://fat2nash.github.io/horizon-security/en/docs/security/disclosure).
 
